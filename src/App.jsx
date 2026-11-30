@@ -1,166 +1,248 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom'
+import Lab1 from './Lab1.jsx'
+import { formatPrice, products } from './products.js'
+import { StoreProvider } from './StoreProvider.jsx'
+import { useStore } from './store-context.js'
+import './App.css'
 
-const products = [
-  { id: 'headphones', name: 'Беспроводные наушники', price: 5490, photo: '1585298723682-7115561c51b7' },
-  { id: 'keyboard', name: 'Механическая клавиатура', price: 6490, photo: '1724308509041-1ce0103bf5e1' },
-  { id: 'camera', name: 'Беззеркальная камера', price: 42990, photo: '1701382334837-d3a98fff1770' },
-  { id: 'watch', name: 'Умные часы', price: 11990, photo: '1624096104992-9b4fa3a279dd' },
-  { id: 'speaker', name: 'Портативная колонка', price: 3990, photo: '1589003077984-894e133dabab' },
-]
+function StoreLayout({ user }) {
+  const { cart, theme, toggleTheme } = useStore()
+  const count = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0)
 
-const formatPrice = new Intl.NumberFormat('ru-RU', {
-  style: 'currency',
-  currency: 'RUB',
-  maximumFractionDigits: 0,
-})
-
-function ProductCard({ name, price, image, quantity, onAdd }) {
   return (
-    <article className="product-card">
-      <img className="product-photo" src={image} alt={name} />
-      <div className="product-details">
+    <div className="store" data-theme={theme} lang="ru">
+      <header className="store-header">
+        <nav className="store-nav" aria-label="Главное меню">
+          <NavLink to="/" end>Каталог</NavLink>
+          <NavLink to="/cart">Корзина ({count})</NavLink>
+          {user ? <NavLink to="/dashboard">Личный кабинет</NavLink> : <NavLink to="/login">Вход</NavLink>}
+          <button type="button" onClick={toggleTheme}>
+            {theme === 'light' ? 'Тёмная тема' : 'Светлая тема'}
+          </button>
+        </nav>
+      </header>
+      <main className="store-content">
+        <Outlet />
+      </main>
+    </div>
+  )
+}
+
+function ProductCard({ product, quantity, onAdd }) {
+  const { name, photo, price } = product
+
+  return (
+    <article className="store-card">
+      <img src={`https://images.unsplash.com/photo-${photo}?auto=format&fit=crop&w=680&h=420&q=80`} alt={name} />
+      <div className="store-card-info">
         <h2>{name}</h2>
-        <p className="product-price">{formatPrice.format(price)}</p>
-        <output className="product-quantity" aria-label={`Количество: ${name}`}>{quantity}</output>
-        <button type="button" aria-label="Добавить в корзину" onClick={onAdd}>
-          +
-        </button>
+        <p className="store-price">{formatPrice.format(price)}</p>
+        <output aria-label={`В корзине: ${name}`}>В корзине: {quantity}</output>
+        <button type="button" onClick={onAdd}>В корзину</button>
       </div>
     </article>
   )
 }
 
-function App() {
-  const [quantities, setQuantities] = useState({})
-
-  function addProduct(id) {
-    setQuantities((current) => ({
-      ...current,
-      [id]: (current[id] ?? 0) + 1,
-    }))
-  }
+function Catalog() {
+  const { cart, addProduct } = useStore()
+  const navigate = useNavigate()
 
   return (
-    <main className="catalog" lang="ru">
-      <style>{catalogStyles}</style>
-      <h1>Каталог товаров</h1>
-      <div className="product-grid">
-        {products.map(({ id, name, price, photo }) => (
+    <>
+      <div className="store-page-heading">
+        <h1>Каталог товаров</h1>
+        {Object.keys(cart).length > 0 && (
+          <button type="button" onClick={() => navigate('/cart')}>Перейти в корзину</button>
+        )}
+      </div>
+      <div className="store-grid">
+        {products.map((product) => (
           <ProductCard
-            key={id}
-            name={name}
-            price={price}
-            image={`https://images.unsplash.com/photo-${photo}?auto=format&fit=crop&w=680&h=420&q=80`}
-            quantity={quantities[id] ?? 0}
-            onAdd={() => addProduct(id)}
+            key={product.id}
+            product={product}
+            quantity={cart[product.id] ?? 0}
+            onAdd={() => addProduct(product.id)}
           />
         ))}
       </div>
-    </main>
+    </>
   )
 }
 
-const catalogStyles = `
-  body {
-    background: #eaf5ff;
+function Cart() {
+  const { cart, removeProduct } = useStore()
+  const items = products.filter(({ id }) => cart[id] > 0)
+  const total = items.reduce((sum, { id, price }) => sum + price * cart[id], 0)
+
+  return (
+    <>
+      <h1>Корзина</h1>
+      {items.length === 0 ? (
+        <p>Корзина пуста. <Link to="/">Перейти в каталог</Link></p>
+      ) : (
+        <ul className="store-cart">
+          {items.map(({ id, name, price }) => (
+            <li key={id}>
+              <div>
+                <h2>{name}</h2>
+                <p>{formatPrice.format(price)} × {cart[id]}</p>
+              </div>
+              <strong>{formatPrice.format(price * cart[id])}</strong>
+              <button type="button" aria-label={`Удалить: ${name}`} onClick={() => removeProduct(id)}>
+                Удалить
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="store-total" aria-live="polite">Итого: {formatPrice.format(total)}</p>
+    </>
+  )
+}
+
+async function authRequest(route, data, signal) {
+  const response = await fetch('/api/auth/' + route, {
+    signal,
+    ...(data === undefined ? {} : {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  })
+  const result = await response.json()
+  if (!response.ok) throw new Error(result.error)
+  return result
+}
+
+function Login({ user, setUser }) {
+  const navigate = useNavigate()
+  const [registering, setRegistering] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [feedback, setFeedback] = useState(null)
+  const [pending, setPending] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    setPending(true)
+    setFeedback(null)
+
+    try {
+      const result = await authRequest(registering ? 'register' : 'login', { email, password })
+      if (registering) {
+        setRegistering(false)
+        setPassword('')
+        setFeedback({ message: 'Аккаунт создан. Войдите с вашим паролем.' })
+      } else {
+        setUser(result.user)
+        navigate('/dashboard', { replace: true })
+      }
+    } catch (error) {
+      setFeedback({ error: true, message: error.message })
+    } finally {
+      setPending(false)
+    }
   }
 
-  #root {
-    width: 100%;
-    border: 0;
-    text-align: left;
+  if (user === undefined) return <p role="status">Проверяем сеанс…</p>
+  if (user) return <Navigate to="/dashboard" replace />
+
+  return (
+    <>
+      <h1>{registering ? 'Регистрация' : 'Вход'}</h1>
+      <form className="store-form" onSubmit={submit}>
+        <label>
+          Электронная почта
+          <input type="email" autoComplete="username" maxLength={254} required value={email}
+            onChange={(event) => setEmail(event.target.value)} />
+        </label>
+        <label>
+          Пароль
+          <input type="password" autoComplete={registering ? 'new-password' : 'current-password'}
+            minLength={8} maxLength={128} required value={password}
+            onChange={(event) => setPassword(event.target.value)} />
+        </label>
+        {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+        <div className="store-actions">
+          <button type="submit" disabled={pending}>{registering ? 'Зарегистрироваться' : 'Войти'}</button>
+          <button type="button" disabled={pending} onClick={() => {
+            setRegistering(!registering)
+            setFeedback(null)
+            setPassword('')
+          }}>
+            {registering ? 'У меня есть аккаунт' : 'Создать аккаунт'}
+          </button>
+        </div>
+      </form>
+    </>
+  )
+}
+
+function Dashboard({ user, setUser }) {
+  const navigate = useNavigate()
+  const [feedback, setFeedback] = useState('')
+  const [pending, setPending] = useState(false)
+
+  async function signOut() {
+    setPending(true)
+    setFeedback('')
+    try {
+      await authRequest('logout', {})
+      setUser(null)
+      navigate('/login', { replace: true })
+    } catch (error) {
+      setFeedback(error.message)
+    } finally {
+      setPending(false)
+    }
   }
 
-  .catalog {
-    box-sizing: border-box;
-    width: min(100%, 1140px);
-    margin-inline: auto;
-    padding: clamp(24px, 5vw, 56px) clamp(16px, 4vw, 40px);
-    color-scheme: light;
-    color: #000;
-  }
+  if (user === undefined) return <p role="status">Проверяем сеанс…</p>
+  if (!user) return <Navigate to="/login" replace />
 
-  .catalog h1 {
-    margin: 0 0 22px;
-    color: inherit;
-    font-size: clamp(30px, 5vw, 48px);
-    font-weight: 750;
-    line-height: 1.12;
-    letter-spacing: -0.03em;
-    text-align: center;
-  }
+  return (
+    <>
+      <h1>Личный кабинет</h1>
+      <div className="store-form">
+        <p>Электронная почта: {user.email}</p>
+        {feedback && <p role="alert">{feedback}</p>}
+        <button type="button" disabled={pending} onClick={signOut}>Выйти</button>
+      </div>
+    </>
+  )
+}
 
-  .product-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-    justify-items: center;
-    gap: 20px;
-  }
+function App() {
+  const [user, setUser] = useState(undefined)
 
-  .product-card {
-    box-sizing: border-box;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    width: min(100%, 340px);
-    aspect-ratio: 1;
-    overflow: hidden;
-    border: 1px solid #000;
-    border-radius: 50%;
-    background: #fff;
-    text-align: center;
-  }
+  useEffect(() => {
+    const controller = new AbortController()
+    authRequest('session', undefined, controller.signal)
+      .then(({ user }) => setUser(user))
+      .catch(() => {
+        if (!controller.signal.aborted) setUser(null)
+      })
+    return () => controller.abort()
+  }, [])
 
-  .product-photo {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    background-color: #d5ebff;
-  }
-
-  .product-details {
-    display: grid;
-    justify-items: center;
-    align-content: end;
-    gap: 3px;
-    width: 88%;
-    margin-inline: auto;
-    padding-block: 8px 11%;
-  }
-
-  .product-details h2 {
-    display: grid;
-    align-content: end;
-    min-height: 2lh;
-    margin: 0;
-    color: inherit;
-    font-size: 17px;
-    font-weight: 650;
-    line-height: 1.15;
-  }
-
-  .product-price {
-    font-size: 22px;
-    font-weight: 750;
-  }
-
-  .product-quantity {
-    font-size: 15px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .product-card button {
-    display: grid;
-    place-items: center;
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    border: 1px solid currentColor;
-    border-radius: 0;
-    background: #8ac3ff;
-    cursor: pointer;
-  }
-`
+  return (
+    <BrowserRouter>
+      <StoreProvider>
+        <Routes>
+          <Route path="/lab1" element={<Lab1 />} />
+          <Route element={<StoreLayout user={user} />}>
+            <Route index element={<Catalog />} />
+            <Route path="cart" element={<Cart />} />
+            <Route path="login" element={<Login user={user} setUser={setUser} />} />
+            <Route path="dashboard" element={<Dashboard user={user} setUser={setUser} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </StoreProvider>
+    </BrowserRouter>
+  )
+}
 
 export default App
